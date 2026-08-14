@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Subdivide — Precision Metronome</title>
+<style>
+  :root{
+    --bg: #14120f;
+    --panel: #1c1914;
+    --panel-raised: #221e18;
+    --amber: #ff9d2f;
+    --amber-dim: #7a4e18;
+    --green: #6fd67a;
+    --green-dim: #2c4a2f;
+    --cream: #ece4d3;
+    --cream-dim: #8c8477;
+    --line: #34302a;
+    --mono: 'DM Mono', 'SF Mono', Consolas, monospace;
+    --sans: 'Inter', system-ui, sans-serif;
+  }
+  @font-face{
+    font-family:'DM Mono'; src: local('DM Mono');
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  html,body{
+    margin:0; height:100%;
+    background:
+      radial-gradient(ellipse at 50% -10%, #221d16 0%, var(--bg) 60%);
+    color: var(--cream);
+    font-family: var(--sans);
+    overflow-x:hidden;
+  }
+  body{
+    display:flex; align-items:flex-start; justify-content:center;
+    padding: 28px 16px 60px;
+    min-height:100%;
+  }
+  .unit{
+    width:100%; max-width: 460px;
+    background: linear-gradient(180deg, var(--panel-raised), var(--panel));
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 30px 60px -20px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.03);
+    padding: 22px 20px 26px;
+    position:relative;
+  }
+  .brand{
+    display:flex; align-items:baseline; justify-content:space-between;
+    margin-bottom: 18px; padding: 0 4px;
+  }
+  .brand h1{
+    font-family: var(--mono); font-size: 15px; letter-spacing: 0.22em;
+    text-transform: uppercase; color: var(--cream); margin:0; font-weight:600;
+  }
+  .brand span{
+    font-family: var(--mono); font-size: 10px; letter-spacing:0.1em; color: var(--cream-dim);
+  }
+
+  /* LED subdivision rail */
+  .rail-wrap{
+    background: #0f0d0a;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    padding: 18px 14px 14px;
+    margin-bottom: 18px;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.5);
+  }
+  .rail{
+    display:flex; align-items:flex-end; gap: 10px;
+    min-height: 54px;
+    overflow-x:auto;
+    scrollbar-width:none;
+    padding-bottom: 4px;
+  }
+  .rail::-webkit-scrollbar{display:none;}
+  .beat-group{
+    display:flex; gap:5px; align-items:flex-end;
+    padding: 0 4px 6px;
+    border-left: 1px solid #2a251d;
+    flex-shrink:0;
+  }
+  .beat-group:first-child{border-left:none;}
+  .led{
+    width: 11px; height: 11px; border-radius: 50%;
+    background: #2a241b;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.6);
+    transition: background 40ms linear, box-shadow 40ms linear, transform 40ms linear;
+    flex-shrink:0;
+  }
+  .led.accent{ width:15px; height:15px; }
+  .led.lit-accent{ background: var(--amber); box-shadow: 0 0 12px 3px rgba(255,157,47,0.7); transform: scale(1.12);}
+  .led.lit-beat{ background: var(--green); box-shadow: 0 0 9px 2px rgba(111,214,122,0.55); transform: scale(1.08);}
+  .led.lit-sub{ background: #cfa878; box-shadow: 0 0 6px 1px rgba(207,168,120,0.4);}
+  .rail-caption{
+    font-family: var(--mono); font-size: 9px; color: var(--cream-dim);
+    letter-spacing: 0.14em; text-transform:uppercase; padding: 2px 2px 0;
+    display:flex; justify-content:space-between;
+  }
+
+  /* BPM display */
+  .bpm-block{
+    display:flex; align-items:center; justify-content:center; gap: 18px;
+    margin-bottom: 14px;
+  }
+  .bpm-btn{
+    width: 40px; height:40px; border-radius:50%;
+    background: var(--panel-raised); border: 1px solid var(--line);
+    color: var(--cream); font-size:20px; font-family:var(--mono);
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; user-select:none; transition: background 0.15s, transform 0.1s;
+  }
+  .bpm-btn:active{ transform: scale(0.92); background:#2a241b; }
+  .bpm-display{
+    text-align:center; min-width: 150px;
+  }
+  .bpm-num{
+    font-family: var(--mono); font-size: 54px; font-weight:600; color: var(--amber);
+    line-height:1; letter-spacing: -1px;
+    text-shadow: 0 0 20px rgba(255,157,47,0.25);
+  }
+  .bpm-label{
+    font-family: var(--mono); font-size: 10px; color: var(--cream-dim);
+    letter-spacing:0.2em; text-transform:uppercase; margin-top:4px;
+  }
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:4px; border-radius:2px;
+    background: var(--line); margin: 10px 0 16px; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+    background: var(--amber); border: 2px solid #14120f; cursor:pointer;
+    box-shadow: 0 0 8px rgba(255,157,47,0.5);
+  }
+
+  /* controls grid */
+  .grid{
+    display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;
+    margin-bottom: 10px;
+  }
+  .grid2{
+    display:grid; grid-template-columns: 1fr 1.4fr; gap: 10px;
+    margin-bottom: 14px;
+  }
+  .field{
+    background: var(--panel-raised); border:1px solid var(--line);
+    border-radius: 12px; padding: 10px 8px;
+    display:flex; flex-direction:column; align-items:center; gap:6px;
+  }
+  .field label{
+    font-family:var(--mono); font-size:9px; letter-spacing:0.14em;
+    color: var(--cream-dim); text-transform:uppercase;
+  }
+  .stepper{
+    display:flex; align-items:center; gap:8px;
+  }
+  .stepper button{
+    width:26px; height:26px; border-radius:7px; border:1px solid var(--line);
+    background:#242019; color:var(--cream); font-family:var(--mono); font-size:14px;
+    cursor:pointer;
+  }
+  .stepper button:active{ background:#2c2620; }
+  .stepper .val{
+    font-family:var(--mono); font-size:18px; color:var(--green); min-width:26px; text-align:center;
+  }
+  select{
+    background:#242019; color:var(--cream); border:1px solid var(--line);
+    border-radius:7px; font-family:var(--mono); font-size:13px; padding:4px 6px;
+    width:100%; text-align:center;
+  }
+  .sub-name{
+    font-family:var(--mono); font-size:9px; color:var(--amber); text-align:center; min-height:11px;
+  }
+
+  /* transport */
+  .transport{
+    display:flex; gap:10px; align-items:center;
+  }
+  .play-btn{
+    flex:1; height:56px; border-radius:14px; border:none; cursor:pointer;
+    font-family:var(--mono); font-size:14px; letter-spacing:0.14em; text-transform:uppercase;
+    background: linear-gradient(180deg, #ffb04f, #e8801a);
+    color:#1a1208; font-weight:700;
+    box-shadow: 0 6px 16px -4px rgba(255,157,47,0.5);
+    transition: transform 0.08s;
+  }
+  .play-btn.playing{
+    background: linear-gradient(180deg, #3a332a, #2a251d);
+    color: var(--amber);
+    box-shadow:none;
+  }
+  .play-btn:active{ transform: scale(0.97); }
+  .vol-wrap{
+    width: 96px; display:flex; flex-direction:column; align-items:center;
+  }
+  .vol-wrap label{
+    font-family:var(--mono); font-size:9px; color:var(--cream-dim); letter-spacing:0.1em;
+  }
+  .vol-wrap input{ margin: 6px 0 0; }
+
+  .tap-row{
+    text-align:center; margin-top:12px;
+  }
+  .tap-btn{
+    width:100%; padding: 12px; border-radius: 12px; border:1px dashed var(--line);
+    background:transparent; color:var(--cream-dim); font-family:var(--mono);
+    font-size:11px; letter-spacing:0.14em; text-transform:uppercase; cursor:pointer;
+  }
+  .tap-btn:active{ background: rgba(255,157,47,0.08); color: var(--amber); border-color: var(--amber-dim); }
+
+  @media (prefers-reduced-motion: reduce){
+    .led, .bpm-btn, .play-btn { transition:none !important; }
+  }
+  .flash-overlay{
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none; opacity: 0; background: #ff1a1a;
+  }
+  .flash-row{
+    display:flex; gap:10px; align-items:stretch; margin-top:10px;
+  }
+  .flash-btn{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:8px;
+    padding: 12px; border-radius: 12px; border:1px solid var(--line);
+    background: var(--panel-raised); color: var(--cream-dim);
+    font-family:var(--mono); font-size:11px; letter-spacing:0.1em; text-transform:uppercase;
+    cursor:pointer;
+  }
+  .flash-btn.active{
+    background: rgba(255,26,26,0.12); border-color:#ff1a1a; color:#ff6b6b;
+  }
+  .flash-swatch{
+    width:22px; height:22px; border-radius:50%; border:1px solid var(--line);
+    padding:0; cursor:pointer; background:#ff1a1a;
+  }
+  input[type=color]{
+    -webkit-appearance:none; appearance:none; border:none; background:none;
+  }
+  input[type=color]::-webkit-color-swatch-wrapper{ padding:0; }
+  input[type=color]::-webkit-color-swatch{ border-radius:50%; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="flash-overlay" id="flashOverlay"></div>
+
+<div class="unit">
+  <div class="brand">
+    <h1>Subdivide</h1>
+    <span>metronome</span>
+  </div>
+
+  <div class="rail-wrap">
+    <div class="rail" id="rail"></div>
+    <div class="rail-caption"><span id="railInfo">4/4 · quarter notes</span><span id="railCount"></span></div>
+  </div>
+
+  <div class="bpm-block">
+    <div class="bpm-btn" id="bpmDown">−</div>
+    <div class="bpm-display">
+      <div class="bpm-num" id="bpmNum">120</div>
+      <div class="bpm-label">beats / min</div>
+    </div>
+    <div class="bpm-btn" id="bpmUp">+</div>
+  </div>
+  <input type="range" id="bpmSlider" min="20" max="300" value="120">
+
+  <div class="grid">
+    <div class="field">
+      <label>Beats</label>
+      <div class="stepper">
+        <button id="numDown">−</button>
+        <div class="val" id="numVal">4</div>
+        <button id="numUp">+</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Note value</label>
+      <select id="denomSelect">
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="4" selected>4</option>
+        <option value="8">8</option>
+        <option value="16">16</option>
+        <option value="32">32</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Subdivision</label>
+      <div class="stepper">
+        <button id="subDown">−</button>
+        <div class="val" id="subVal">1</div>
+        <button id="subUp">+</button>
+      </div>
+      <div class="sub-name" id="subName">straight</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="field">
+      <label>Span (beats)</label>
+      <div class="stepper">
+        <button id="spanDown">−</button>
+        <div class="val" id="spanVal">1</div>
+        <button id="spanUp">+</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Tuplet presets</label>
+      <select id="presetSelect">
+        <option value="1,1">Straight</option>
+        <option value="1,3">8th-note triplets</option>
+        <option value="2,3">Quarter-note triplets</option>
+        <option value="4,3">Half-note triplets</option>
+        <option value="3,2">Duplets (2 in 3)</option>
+        <option value="1,5">Quintuplets</option>
+        <option value="1,7">Septuplets</option>
+        <option value="custom" id="customOpt" hidden>Custom</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="transport">
+    <button class="play-btn" id="playBtn">▶ Start</button>
+    <div class="vol-wrap">
+      <label>Volume</label>
+      <input type="range" id="volSlider" min="0" max="100" value="75">
+    </div>
+  </div>
+
+  <div class="tap-row">
+    <button class="tap-btn" id="tapBtn">Tap tempo</button>
+  </div>
+
+  <div class="flash-row">
+    <button class="flash-btn" id="flashBtn">⛶ Fullscreen flash</button>
+    <input type="color" id="flashColor" class="flash-swatch" value="#ff1a1a" title="Flash color">
+  </div>
+</div>
+
+<script>
+(function(){
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+
+  // ---- state ----
+  let bpm = 120;
+  let beatsPerMeasure = 4;   // numerator
+  let noteValue = 4;         // denominator — bpm refers to this note value
+  let subdivision = 1;       // ticks per span (1=straight, 2=eighths, 3=triplets, ...)
+  let span = 1;               // how many beats each tuplet group covers (2 = quarter-note triplets when subdivision=3)
+  let volume = 0.75;
+  let isPlaying = false;
+
+  const subNames = {1:'straight',2:'8ths',3:'triplets',4:'16ths',5:'quintuplets',6:'sextuplets',7:'septuplets',8:'32nds',9:'nonuplets'};
+
+  // ---- scheduler (lookahead technique) ----
+  let nextTickTime = 0;
+  let tickIndex = 0; // index within measure across all subdivisions
+  let schedulerTimer = null;
+  const lookahead = 25.0;      // ms
+  const scheduleAheadTime = 0.1; // seconds
+  let scheduledEvents = []; // {time, index} for visual sync
+
+  // Builds the measure as a sequence of "tuplet groups": each group covers `span`
+  // beats and is divided into `subdivision` equal ticks. span=1 => plain per-beat
+  // subdivisions (straight 8ths/16ths/quintuplets/etc). span=2 => quarter-note
+  // triplets when subdivision=3, span=4 => half-note triplets, and so on.
+  // Recomputed live so bpm/time-signature/tuplet changes take effect immediately.
+  function buildPattern(){
+    const secPerBeat = 60.0 / bpm * (4 / noteValue);
+    const groups = [];
+    let beatsLeft = beatsPerMeasure;
+    while (beatsLeft > 1e-9){
+      const g = Math.min(span, beatsLeft);
+      const ticks = (Math.abs(g - span) < 1e-9) ? subdivision : Math.max(1, Math.round(subdivision * g / span));
+      groups.push({ ticks, duration: g * secPerBeat });
+      beatsLeft -= g;
+    }
+    return groups;
+  }
+
+  function flattenPattern(groups){
+    const flat = [];
+    groups.forEach((g, gi) => {
+      const tickDur = g.duration / g.ticks;
+      for (let t = 0; t < g.ticks; t++){
+        flat.push({ duration: tickDur, isGroupStart: t === 0, groupIndex: gi });
+      }
+    });
+    return flat;
+  }
+
+  function scheduler(){
+    while (nextTickTime < audioCtx.currentTime + scheduleAheadTime){
+      const flat = flattenPattern(buildPattern());
+      const total = flat.length;
+      const idx = tickIndex % total;
+      const info = flat[idx];
+      const isMeasureStart = idx === 0;
+      playClick(nextTickTime, isMeasureStart, info.isGroupStart);
+      scheduledEvents.push({ time: nextTickTime, index: idx, isMeasureStart, isGroupStart: info.isGroupStart });
+      nextTickTime += info.duration;
+      tickIndex = (tickIndex + 1) % total;
+    }
+    schedulerTimer = setTimeout(scheduler, lookahead);
+  }
+
+  function playClick(time, isMeasureStart, isBeatStart){
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    let freq, peak, dur;
+    if (isMeasureStart){ freq = 1500; peak = 1.0; dur = 0.055; }
+    else if (isBeatStart){ freq = 1050; peak = 0.7; dur = 0.045; }
+    else { freq = 720; peak = 0.35; dur = 0.03; }
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, time);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * volume), time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + dur + 0.01);
+  }
+
+  // ---- visual rail ----
+  const rail = document.getElementById('rail');
+  const railInfo = document.getElementById('railInfo');
+  const railCount = document.getElementById('railCount');
+  let ledEls = [];
+
+  function buildRail(){
+    rail.innerHTML = '';
+    ledEls = [];
+    const groups = buildPattern();
+    groups.forEach((g, gi) => {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'beat-group';
+      for (let t = 0; t < g.ticks; t++){
+        const led = document.createElement('div');
+        const isAccent = (gi === 0 && t === 0);
+        led.className = 'led' + (isAccent ? ' accent' : '');
+        groupEl.appendChild(led);
+        ledEls.push(led);
+      }
+      rail.appendChild(groupEl);
+    });
+    const totalTicks = groups.reduce((a,g) => a + g.ticks, 0);
+    const tupletLabel = span === 1
+      ? (subdivision > 1 ? ` · ${subNames[subdivision] || (subdivision+'-tuplets')}` : '')
+      : ` · ${subdivision} in the time of ${span} beat${span>1?'s':''}`;
+    railInfo.textContent = `${beatsPerMeasure}/${noteValue}${tupletLabel}`;
+    railCount.textContent = `${totalTicks} steps`;
+  }
+
+  function lightLedByEvent(ev){
+    ledEls.forEach(l => l.classList.remove('lit-accent','lit-beat','lit-sub'));
+    const el = ledEls[ev.index];
+    if (!el) return;
+    el.classList.add(ev.isMeasureStart ? 'lit-accent' : (ev.isGroupStart ? 'lit-beat' : 'lit-sub'));
+    if (flashEnabled){
+      if (ev.isMeasureStart) flash(0.95);
+      else if (ev.isGroupStart) flash(0.45);
+    }
+  }
+
+  // ---- fullscreen flash ----
+  const flashOverlay = document.getElementById('flashOverlay');
+  const flashBtn = document.getElementById('flashBtn');
+  const flashColorInput = document.getElementById('flashColor');
+  let flashEnabled = false;
+
+  flashColorInput.oninput = (e) => { flashOverlay.style.background = e.target.value; };
+
+  function flash(intensity){
+    flashOverlay.style.transition = 'none';
+    flashOverlay.style.opacity = intensity;
+    // force reflow so the transition below actually animates from `intensity`
+    void flashOverlay.offsetHeight;
+    flashOverlay.style.transition = 'opacity 140ms ease-out';
+    flashOverlay.style.opacity = 0;
+  }
+
+  function enterFullscreenIfPossible(){
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (req) req.call(el).catch(() => {});
+  }
+  function exitFullscreenIfActive(){
+    if (document.fullscreenElement || document.webkitFullscreenElement){
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document).catch(() => {});
+    }
+  }
+
+  flashBtn.onclick = () => {
+    flashEnabled = !flashEnabled;
+    flashBtn.classList.toggle('active', flashEnabled);
+    flashBtn.textContent = flashEnabled ? '⛶ Flash on' : '⛶ Fullscreen flash';
+    if (flashEnabled) enterFullscreenIfPossible();
+    else exitFullscreenIfActive();
+  };
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && flashEnabled){
+      flashEnabled = false;
+      flashBtn.classList.remove('active');
+      flashBtn.textContent = '⛶ Fullscreen flash';
+    }
+  });
+
+  // visual loop, synced against scheduledEvents queue
+  let visualRAF = null;
+  function visualLoop(){
+    const now = audioCtx ? audioCtx.currentTime : 0;
+    while (scheduledEvents.length && scheduledEvents[0].time <= now){
+      const ev = scheduledEvents.shift();
+      lightLedByEvent(ev);
+    }
+    visualRAF = requestAnimationFrame(visualLoop);
+  }
+
+  // ---- UI wiring ----
+  const bpmNum = document.getElementById('bpmNum');
+  const bpmSlider = document.getElementById('bpmSlider');
+  const numVal = document.getElementById('numVal');
+  const denomSelect = document.getElementById('denomSelect');
+  const subVal = document.getElementById('subVal');
+  const subName = document.getElementById('subName');
+  const playBtn = document.getElementById('playBtn');
+  const volSlider = document.getElementById('volSlider');
+
+  function setBpm(v){
+    bpm = Math.max(20, Math.min(300, v));
+    bpmNum.textContent = bpm;
+    bpmSlider.value = bpm;
+  }
+  document.getElementById('bpmUp').onclick = () => setBpm(bpm+1);
+  document.getElementById('bpmDown').onclick = () => setBpm(bpm-1);
+  bpmSlider.oninput = (e) => setBpm(parseInt(e.target.value));
+
+  document.getElementById('numUp').onclick = () => { beatsPerMeasure = Math.min(32, beatsPerMeasure+1); numVal.textContent = beatsPerMeasure; buildRail(); };
+  document.getElementById('numDown').onclick = () => { beatsPerMeasure = Math.max(1, beatsPerMeasure-1); numVal.textContent = beatsPerMeasure; buildRail(); };
+  denomSelect.onchange = (e) => { noteValue = parseInt(e.target.value); buildRail(); };
+
+  const spanVal = document.getElementById('spanVal');
+  const presetSelect = document.getElementById('presetSelect');
+  const customOpt = document.getElementById('customOpt');
+
+  document.getElementById('subUp').onclick = () => { subdivision = Math.min(16, subdivision+1); updateSub(true); };
+  document.getElementById('subDown').onclick = () => { subdivision = Math.max(1, subdivision-1); updateSub(true); };
+  document.getElementById('spanUp').onclick = () => { span = Math.min(8, span+1); updateSub(true); };
+  document.getElementById('spanDown').onclick = () => { span = Math.max(1, span-1); updateSub(true); };
+
+  function updateSub(fromCustomControl){
+    subVal.textContent = subdivision;
+    spanVal.textContent = span;
+    subName.textContent = span === 1
+      ? (subNames[subdivision] || (subdivision + '-tuplets'))
+      : `${subdivision} in the time of ${span} beats`;
+    syncPresetSelect(fromCustomControl);
+    buildRail();
+  }
+
+  function syncPresetSelect(fromCustomControl){
+    const match = `${span},${subdivision}`;
+    const found = Array.from(presetSelect.options).some(o => o.value === match);
+    if (found){
+      customOpt.hidden = true;
+      presetSelect.value = match;
+    } else if (fromCustomControl){
+      customOpt.hidden = false;
+      customOpt.textContent = `Custom (${subdivision} in ${span})`;
+      presetSelect.value = 'custom';
+    }
+  }
+
+  presetSelect.onchange = (e) => {
+    if (e.target.value === 'custom') return;
+    const [s, n] = e.target.value.split(',').map(Number);
+    span = s; subdivision = n;
+    updateSub(false);
+  };
+
+  volSlider.oninput = (e) => { volume = parseInt(e.target.value)/100; };
+
+  // tap tempo
+  let tapTimes = [];
+  document.getElementById('tapBtn').onclick = () => {
+    const now = performance.now();
+    tapTimes = tapTimes.filter(t => now - t < 2000);
+    tapTimes.push(now);
+    if (tapTimes.length >= 2){
+      const intervals = [];
+      for (let i=1;i<tapTimes.length;i++) intervals.push(tapTimes[i]-tapTimes[i-1]);
+      const avg = intervals.reduce((a,b)=>a+b,0)/intervals.length;
+      setBpm(Math.round(60000/avg));
+    }
+  };
+
+  function start(){
+    if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    isPlaying = true;
+    tickIndex = 0;
+    scheduledEvents = [];
+    nextTickTime = audioCtx.currentTime + 0.05;
+    playBtn.textContent = '■ Stop';
+    playBtn.classList.add('playing');
+    scheduler();
+    visualLoop();
+  }
+  function stop(){
+    isPlaying = false;
+    clearTimeout(schedulerTimer);
+    cancelAnimationFrame(visualRAF);
+    scheduledEvents = [];
+    ledEls.forEach(l => l.classList.remove('lit-accent','lit-beat','lit-sub'));
+    playBtn.textContent = '▶ Start';
+    playBtn.classList.remove('playing');
+  }
+  playBtn.onclick = () => { isPlaying ? stop() : start(); };
+
+  // init
+  buildRail();
+})();
+</script>
+</body>
+</html>
